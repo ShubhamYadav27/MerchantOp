@@ -2,7 +2,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from mcp.server.mcpserver import MCPServer
 
-from app.main import app
+from app.main import app, create_app
 from app.mcp.server import mcp_server
 
 
@@ -30,13 +30,29 @@ async def test_approved_tools_registered() -> None:
 
 
 @pytest.mark.asyncio
-async def test_mcp_endpoint_exists() -> None:
-    # Test that the /mcp endpoint does not 404
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        # GET on streamable http endpoint should return 200 or 400 depending on SDK expectations, but not 404
-        response = await client.get("/mcp")
-        assert response.status_code != 404
+async def test_mcp_endpoint_exists_and_double_mount_removed() -> None:
+    fresh_app = create_app()
+    async with (
+        fresh_app.router.lifespan_context(fresh_app),
+        AsyncClient(
+            transport=ASGITransport(app=fresh_app),
+            base_url="http://127.0.0.1:8000",
+        ) as client,
+    ):
+        response = await client.get(
+            "/mcp", headers={"Authorization": "Bearer test-mcp-key"}
+        )
+        assert response.status_code not in (401, 404, 421, 500)
+
+        # Removed /mcp/mcp double mount must return 404 (with or without Bearer token)
+        for headers in ({}, {"Authorization": "Bearer test-mcp-key"}):
+            double_mount = await client.post("/mcp/mcp", headers=headers)
+            assert double_mount.status_code == 404
+
+        sse_resp = await client.get(
+            "/sse", headers={"Authorization": "Bearer test-mcp-key"}
+        )
+        assert sse_resp.status_code == 404
 
 
 @pytest.mark.asyncio

@@ -1,18 +1,27 @@
-# Security
+# Security — MerchantOp
 
-The MerchantOp MCP Connector implements defense-in-depth methodologies focusing on data minimization, authentication safety, and resource bounding.
+The MerchantOp MCP Connector implements defense-in-depth methodologies focusing on data minimization, authentication safety, transport/URL validation, and resource bounding.
 
-## Actually Implemented Controls
+## Implemented Controls (Through Phase 4)
 
-1. **Server-Side Credentials**: WooCommerce consumer keys and secrets are processed entirely in memory by the backend service. They are never transmitted over the `/mcp` protocol, never exposed to the frontend, and explicitly blocked from exception stack traces.
-2. **HTTPS Enforcement**: The `WooCommerceClient` guarantees `https://` is used (with an explicit fallback permitted *only* for `localhost` and `127.0.0.1` environments).
-3. **GET-Only Client**: The upstream API client explicitly checks `if method.upper() != "GET"` and raises a hard fault, categorically preventing `POST`, `PUT`, `DELETE`, and `PATCH`.
-4. **Arbitrary URL Prevention**: `WooCommerceClient` statically prefixes the pre-configured base URL and rejects any relative paths beginning with `http`.
-5. **Strict Integer Validation**: Pydantic models leverage `StrictInt` or integer assertions, guaranteeing parameter boundaries (e.g. `order_id > 0`).
-6. **Pagination Limits**: `per_page` variables are globally restricted to `le=50` to prevent Denial of Wallet/DDoS attacks on the WooCommerce API.
-7. **Search Length Limits**: Text-based inputs (`search`, `query`) are statically bound via Pydantic `MaxLength(100)` constraints.
-8. **Threshold Limits**: The `low_stock_products` threshold is constrained (`le=100`) to bound downstream batch calculations.
-9. **Rate Limiting**: An ASGI-level rate-limiting middleware governs incoming MCP payload traffic, halting abusive automated bursts before they touch domain logic.
-10. **Safe Error Sanitization**: Non-success HTTP errors (401, 403, 404, 5xx) are uniformly caught and raised as custom typed Exceptions (e.g. `AuthenticationError`), which are serialized to standard string formats by MCP rather than bleeding raw HTML/JSON tracebacks to the client.
-11. **PII Minimization**: The Domain models explicitly use `ConfigDict(extra="ignore")` to silently discard all untyped data returned by WooCommerce. No email, phone, billing address, or shipping address structures exist in the typings.
-12. **Logging Restrictions**: Application logs capture structured `method` and `status_code` metadata but explicitly avoid logging Request bodies or `headers` where secrets live.
+1. **Pure-ASGI Security Pipeline (`BE-03`, `SEC-02`, `SEC-03`, `SEC-04`):** Requests flow outer-to-inner through `CorrelationLoggingMiddleware -> RateLimitMiddleware -> AuthMiddleware -> FastAPI/MCP`.
+2. **Fail-Closed Authentication:**
+   - **MCP Endpoint (`/mcp`):** Protected by constant-time (`hmac.compare_digest`) `Authorization: Bearer` validation against `MERCHANTOP_MCP_API_KEY` (and optional `MERCHANTOP_MCP_API_KEY_SECONDARY` for rotation). Missing, wrong, or unset keys fail closed with `401 UNAUTHORIZED`. `Mcp-Session-Id` alone never bypasses Bearer auth. Legacy `/mcp/mcp` has been removed (`404`).
+   - **MCP Transport Security (`SEC-01`):** `TransportSecuritySettings` validates `Host` and `Origin` against `MERCHANTOP_MCP_ALLOWED_HOSTS` and `MERCHANTOP_MCP_ALLOWED_ORIGINS` (rejecting wildcards and unauthorized hosts/origins with `421`/`403`).
+   - **Controlled REST Bridge (`/api/*`):** Protected by constant-time `X-Internal-API-Key` validation against `MERCHANTOP_INTERNAL_API_KEY` sent server-side by Next.js (`frontend/src/lib/api.ts`).
+   - **Dashboard Session Authentication (`FE-01`):** Protected by Next.js 16 `src/proxy.ts` and independent server-side `requirePageSession()` / `getCurrentSession()` checks using `v1$scrypt` (`MERCHANTOP_ADMIN_PASSWORD_HASH`) and HMAC-SHA256 signed `HttpOnly`, `SameSite=Lax`, `Path=/` (`Secure` in production) cookies (`MERCHANTOP_SESSION_SECRET`, optional `_SECONDARY` rotation). Because cookies are stateless until `exp`, clearing a browser cookie does not revoke a previously copied cookie before expiry unless signing secrets are rotated. `POST /api/auth/login` and `POST /api/auth/logout` enforce strict `Origin`/`Host` (or `MERCHANTOP_PUBLIC_ORIGIN`) CSRF validation (never trusting `X-Forwarded-Host`/`X-Forwarded-Proto`; `MERCHANTOP_TRUST_PROXY_HEADERS=true` fails closed without `MERCHANTOP_PUBLIC_ORIGIN` and `MERCHANTOP_TRUSTED_PROXIES`) and bounded in-process failed-login rate limiting (single-instance; ignores `X-Forwarded-For` without verified peer trust).
+   - **Probes (`/health`, `/ready`):** Unauthenticated and exempt from rate limiting, returning zero merchant data or secrets.
+3. **Frontend XSS, Validation & Diagnostics Hygiene (`FE-02`, `FE-03`, `ONB-01`):** Removed `dangerouslySetInnerHTML`, raw `description`, `shipping_total`, `item.id`, `any` types, and raw error body exposure; dynamic `[id]` routes enforce positive 32-bit decimal integers; thresholds clamp to `0..100`; diagnostics run server-side only without inferring backend MCP key configuration from `401` responses.
+4. **Rate Limiting & Trusted Proxy Policy:** Sliding-window in-memory rate limiting (`app.state.rate_limiter`) covers both `/mcp` and `/api/*`, throttling unauthenticated floods before auth validation (`429 RATE_LIMIT_EXCEEDED` + `Retry-After`) and evicting stale IP buckets. `X-Forwarded-For` is ignored by default; when `MERCHANTOP_TRUSTED_PROXIES` IP/CIDRs are configured and match the socket peer, `X-Forwarded-For` is resolved right-to-left to the right-most untrusted client IP.
+5. **Server-Side Credentials & `*_FILE` Secrets (`BE-04`):** WooCommerce consumer keys (`ck_`/`cs_`) and MerchantOp tokens load deterministically relative to `backend/` (with OS env vars taking precedence over optional `*_FILE` secret files). Missing/unreadable secret files fail safely (`503` on `/ready`) without exposing filesystem paths or contents.
+6. **Strict URL & Redirect Guard (`WC-01`):** `validate_store_url` uses `urllib.parse.urlparse` to enforce `https://` in production, permitting `http://` strictly for exact hostnames `localhost`, `127.0.0.1`, and `::1`, while rejecting malformed URLs, embedded `user:pass@`, invalid ports, and query/fragment smuggling. `follow_redirects=False` blocks redirects (`3xx` -> `503 CONFIGURATION_ERROR`) so Basic Auth credentials are never forwarded.
+7. **GET-Only Client & Arbitrary URL Prevention:** `WooCommerceClient._request` rejects any verb other than `GET` and blocks arbitrary `http`/`//`/`..`/query paths.
+8. **Strict Validation & Scan Caps (`WC-04`, `MCP-01`):** Pydantic `StrictInt` / `StrictStr` and FastAPI `Query`/`Path` bounds enforce `page >= 1`, `1 <= per_page <= 50`, `order_id > 0`, `product_id > 0`, `max_length=100` non-empty trimmed search limits, finite numeric (`int | float | None`) stock parsing, and `0 <= threshold <= 100` for bounded 5-page (`<= 250` items) low-stock scans.
+9. **Centralized Sanitized Error Handling (`BE-02`, `MCP-02`):** Upstream WooCommerce `401`/`403` map cleanly to `502` (`UPSTREAM_AUTH_FAILED`/`UPSTREAM_ACCESS_DENIED`), distinct from MerchantOp `401`/`403`; timeouts map to `504`, upstream `429` to `429`, config/redirects to `503`, malformed payloads (`ValidationError` -> `InvalidResponseError`) to `502`, unexpected exceptions to sanitized `500` (`INTERNAL_ERROR`), and MCP failures to `ToolError` (`isError=True`).
+10. **PII Minimization & Redacted Logging:** Domain models enforce `ConfigDict(extra="ignore")` to strip `billing`, `shipping`, emails, phone numbers, and unmodeled metadata; valid `X-Request-ID` (`^[A-Za-z0-9._-]{1,64}$`) propagates cleanly and structured JSON logs redact secrets.
+
+## Planned Controls & Verification Gates (Phases 5–7)
+- **Phase 5:** Adversarial security regression suite across `T-01`..`T-12`.
+- **Phase 6:** Agent Skill packaging.
+- **Phase 7:** Hardened multi-stage non-root Dockerfiles, Compose isolation, and CI pipeline.
+*(Live WooCommerce staging verification remains unexecuted until merchant credentials are supplied.)*

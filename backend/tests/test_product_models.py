@@ -1,7 +1,9 @@
+import json
+
 import pytest
 from pydantic import ValidationError
 
-from app.models.products import Product
+from app.models.products import Product, ProductSummary
 
 
 def test_product_normalization_drops_extra() -> None:
@@ -51,3 +53,43 @@ def test_product_invalid_missing_required() -> None:
     raw_data = {"name": "Bad Widget"}
     with pytest.raises(ValidationError):
         Product.model_validate(raw_data)
+
+
+@pytest.mark.parametrize(
+    ("raw_qty", "expected_type"),
+    [
+        (2, int),
+        (2.0, float),
+        (2.5, float),
+        (None, type(None)),
+    ],
+)
+def test_product_and_summary_support_int_float_and_none_stock_serialization(
+    raw_qty: float | None,
+    expected_type: type[int] | type[float] | type[None],
+) -> None:
+    summary = ProductSummary(
+        id=300,
+        name="Weighted Tea",
+        sku="TEA-01",
+        price="12.50",
+        stock_status="instock",
+        stock_quantity=raw_qty,
+        status="publish",
+    )
+    product = Product(
+        id=300,
+        name="Weighted Tea",
+        sku="TEA-01",
+        price="12.50",
+        regular_price="12.50",
+        sale_price="",
+        manage_stock=True,
+        stock_status="instock",
+        stock_quantity=raw_qty,
+        status="publish",
+    )
+    assert isinstance(summary.stock_quantity, expected_type)
+    assert isinstance(product.stock_quantity, expected_type)
+    assert json.loads(summary.model_dump_json())["stock_quantity"] == raw_qty
+    assert json.loads(product.model_dump_json())["stock_quantity"] == raw_qty

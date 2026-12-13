@@ -1,4 +1,6 @@
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 
 class OrderLineItem(BaseModel):
@@ -31,10 +33,18 @@ class Order(BaseModel):
     payment_method: str | None = None
     payment_method_title: str | None = None
     customer_id: int
-    line_items: list[OrderLineItem] = []
+    line_items: list[OrderLineItem] = Field(default_factory=list)
 
     model_config = ConfigDict(extra="ignore")
 
+    @field_validator("line_items", mode="before")
+    @classmethod
+    def _coerce_none_line_items(cls, value: Any) -> Any:
+        if value is None:
+            return []
+        return value
+
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def line_items_count(self) -> int:
         return sum(item.quantity for item in self.line_items)

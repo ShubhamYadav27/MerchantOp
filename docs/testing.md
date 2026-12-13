@@ -1,54 +1,54 @@
-# Testing and Verification Strategy
+# Testing and Verification Strategy — MerchantOp
 
-The MerchantOp MCP Connector implements a comprehensive, multi-layered testing strategy to guarantee security, stability, and correctness without modifying production WooCommerce data.
+MerchantOp uses a multi-layered offline test suite plus a separate opt-in live staging gate (`docs/testing/strategy.md`, `ADR-010`).
 
-## Test Architecture
+## Test Layers (Implemented Through Phase 2B)
 
-Our test suite is divided into several strict layers:
-1. **Unit Tests**: Fast, isolated tests for Domain Models, Service Layer, Validation boundaries, and Rate Limiting logic.
-2. **Integration Tests**: Tests mapping `OrderService` and `ProductService` directly to the `WooCommerceClient`.
-3. **MCP Streamable HTTP Tests**: End-to-end verifications invoking `POST /mcp` through a real asynchronous ASGI test client using `mcp.client.streamable_http`.
-4. **Frontend API Tests**: Tests verifying the explicit `/api/*` controlled REST endpoints mounted strictly for the read-only verification UI.
-5. **Static Verification**: `npm run build`, `tsc`, and `eslint` for the Next.js frontend to ensure type safety and production readiness.
+1. **Unit Tests:**
+   - Configuration, CWD-independent `.env` resolution, OS env vs. `*_FILE` precedence, missing/unreadable secret files, and `/ready` (`test_config_and_ready.py`).
+   - `WooCommerceClient` URL validation (`urlparse`), `GET`-only & traversal guards, `follow_redirects=False` (`3xx` -> `ConfigurationError`), bounded transient `GET` retries + `Retry-After` cap, `X-WP-Total`/`X-WP-TotalPages` header parsing, and cancellation propagation (`test_woocommerce_client.py`, `test_woocommerce_safety.py`).
+   - Domain models (`Order.line_items_count` `@computed_field`, `line_items=None` coercion, PII stripping) and services (`OrderService` payload validation, `ProductService` bounded 5-page / 250-item low-stock scan & `truncated` logic) (`test_order_models.py`, `test_product_models.py`, `test_order_service.py`, `test_product_service.py`).
+   - Pure-ASGI security (`CorrelationLoggingMiddleware`, `RateLimitMiddleware` with stale-bucket eviction & `MERCHANTOP_TRUSTED_PROXIES`, `AuthMiddleware`, concurrent `asyncio.gather` rate limiting) (`test_security.py`).
+2. **Lifecycle & Integration Tests:**
+   - FastAPI `lifespan` shared `httpx.AsyncClient` pooling, reuse, error/cancellation cleanup (`test_http_lifecycle.py`).
+   - Controlled `/api/*` endpoints, all `BE-02` error mappings (`401`, `403`, `404`, `422`, `429`, `502`, `503`, `504`, sanitized `500`), and `InvalidResponseError` guards (`test_frontend_api.py`, `test_error_handling_and_validation.py`).
+3. **MCP Streamable HTTP Tests:**
+   - Authenticated Streamable HTTP `ClientSession` tool discovery (5 tools), tool execution, input validation (`threshold` `0..100`), primary/secondary key rotation & revocation (`test_mcp_server.py`, `test_mcp_tools.py`, `test_mcp_validation.py`, `test_mcp_integration.py`).
+4. **Live WooCommerce Staging Suite (Opt-In, Separate From CI):**
+   - `@pytest.mark.live` in `backend/tests/test_live_woocommerce.py`, excluded from default `pytest` runs via `addopts = "-m 'not live'"` in `backend/pyproject.toml`. Requires `WOOCOMMERCE_LIVE_TEST=1` and real staging credentials.
+5. **Frontend Static Verification:**
+   - `npm run lint`, `npx tsc --noEmit`, `npm run build` in `frontend/`. (Frontend runtime/unit tests are planned for Phase 4.)
 
 ## Mocking Strategy
 
-**No real external API calls are made during tests.**
-We use `respx` to safely intercept and mock all outgoing HTTP traffic to `https://example.com/wp-json/wc/v3/*`.
-This guarantees that tests are deterministic, offline, and completely safe from accidental mutations to a real store.
+Default offline tests make **zero real external API calls**, using `respx` to mock WooCommerce responses and headers deterministically.
 
 ## Running the Tests
 
-### Backend Testing (Python)
-Navigate to the `backend` directory, activate your virtual environment, and run:
+### Backend (Offline CI Suite + Static Checks)
 ```bash
-pytest
-```
-This single command runs all unit, integration, MCP, and frontend-API tests seamlessly (currently 63 tests).
-
-For static analysis and formatting checks:
-```bash
+cd backend
+pytest -v
 ruff check .
 black --check .
 mypy .
 ```
 
-### Frontend Testing (Next.js)
-Navigate to the `frontend` directory and run:
+### Live WooCommerce Gate (Manual Staging Only)
 ```bash
-npm run build
-npm run lint
-npx tsc --noEmit
+cd backend
+# Requires WOOCOMMERCE_LIVE_TEST=1 and authorized staging store credentials
+pytest -v -m live
 ```
 
-## Security Audits
-
-As part of the CI/CD requirements, the project has undergone strict verification:
-- **No Browser Credentials**: Verified that no `NEXT_PUBLIC_` env vars expose WooCommerce keys.
-- **Data Minimization (PII)**: Verified that output models drop all emails, phone numbers, and full addresses.
-- **Mutation Safety**: Verified that the `WooCommerceClient` actively refuses any HTTP verb other than `GET`.
-- **Arbitrary Request Safety**: Verified that the API does not expose any generic proxy endpoint.
+### Frontend
+```bash
+cd frontend
+npm run lint
+npx tsc --noEmit
+npm run build
+```
 
 ## Known Limitations
-- Tests currently do not run against a live WooCommerce sandbox instance.
-- Frontend testing is limited to static analysis and backend-API response structures; no end-to-end browser automation (e.g. Playwright) is currently implemented.
+- **Live WooCommerce integration: NOT VERIFIED** (no authorized WooCommerce staging store has been contacted; default CI relies solely on `respx` mocks).
+- Frontend unit/E2E tests and Phase 3 MCP `/mcp` direct-mount cleanup remain scheduled for Phases 3–4.

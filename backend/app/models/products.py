@@ -7,7 +7,7 @@ class ProductSummary(BaseModel):
     sku: str
     price: str
     stock_status: str
-    stock_quantity: int | None = None
+    stock_quantity: int | float | None = None
     status: str
 
     model_config = ConfigDict(extra="ignore")
@@ -22,7 +22,7 @@ class Product(BaseModel):
     sale_price: str
     manage_stock: bool
     stock_status: str
-    stock_quantity: int | None = None
+    stock_quantity: int | float | None = None
     status: str
     date_created: str | None = None
     date_modified: str | None = None

@@ -1,8 +1,11 @@
+import asyncio
+from unittest.mock import AsyncMock
+
 import httpx
 import pytest
 import respx
 
-from app.clients.woocommerce import WooCommerceClient
+from app.clients.woocommerce import PaginationMeta, WooCommerceClient
 from app.config import settings
 from app.exceptions import (
     AuthenticationError,
@@ -126,7 +129,7 @@ async def test_only_get_allowed(mock_env: None) -> None:
 @respx.mock
 async def test_error_mapping(mock_env: None) -> None:
     url = "https://example.com/wp-json/wc/v3/orders"
-    client = WooCommerceClient()
+    client = WooCommerceClient(max_retries=0)
 
     # 401
     respx.get(url).mock(return_value=httpx.Response(401))
@@ -165,7 +168,7 @@ async def test_error_mapping(mock_env: None) -> None:
 @respx.mock
 async def test_network_errors(mock_env: None) -> None:
     url = "https://example.com/wp-json/wc/v3/orders"
-    client = WooCommerceClient()
+    client = WooCommerceClient(max_retries=0)
 
     respx.get(url).mock(side_effect=httpx.TimeoutException("timeout"))
     with pytest.raises(TimeoutError):
@@ -175,6 +178,161 @@ async def test_network_errors(mock_env: None) -> None:
     with pytest.raises(ConnectionError):
         await client.list_orders()
 
+    await client.close()
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_transient_5xx_retry_and_success(mock_env: None) -> None:
+    url = "https://example.com/wp-json/wc/v3/orders"
+    route = respx.get(url).mock(
+        side_effect=[
+            httpx.Response(503),
+            httpx.Response(502),
+            httpx.Response(
+                200,
+                json=[{"id": 10}],
+                headers={"X-WP-Total": "15", "X-WP-TotalPages": "2"},
+            ),
+        ]
+    )
+    sleep_calls: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleep_calls.append(delay)
+
+    client = WooCommerceClient(
+        max_retries=3,
+        sleep_fn=fake_sleep,
+        jitter_fn=lambda a, b: 0.1,
+    )
+    result = await client.list_orders()
+    assert result == [{"id": 10}]
+    assert route.call_count == 3
+    assert sleep_calls == [0.6, 1.1]
+    assert client.last_pagination == PaginationMeta(total_items=15, total_pages=2)
+    await client.close()
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_exhausted_retry_attempts_and_max_cap(
+    mock_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "woocommerce_max_retries", 99)
+    url = "https://example.com/wp-json/wc/v3/orders"
+    route = respx.get(url).mock(return_value=httpx.Response(503))
+    sleep_calls: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleep_calls.append(delay)
+
+    client = WooCommerceClient(sleep_fn=fake_sleep, jitter_fn=lambda a, b: 0.0)
+    assert client.max_retries == 5
+    with pytest.raises(UpstreamServerError):
+        await client.list_orders()
+    assert route.call_count == 6
+    assert len(sleep_calls) == 5
+    await client.close()
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_429_retry_after_and_cap(mock_env: None) -> None:
+    url = "https://example.com/wp-json/wc/v3/orders"
+    route = respx.get(url).mock(
+        side_effect=[
+            httpx.Response(429, headers={"Retry-After": "2"}),
+            httpx.Response(429, headers={"Retry-After": "120"}),
+            httpx.Response(200, json=[]),
+        ]
+    )
+    sleep_calls: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleep_calls.append(delay)
+
+    client = WooCommerceClient(
+        max_retries=3,
+        sleep_fn=fake_sleep,
+        jitter_fn=lambda a, b: 0.0,
+    )
+    result = await client.list_orders()
+    assert result == []
+    assert route.call_count == 3
+    assert sleep_calls == [2.0, 10.0]
+    await client.close()
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize(
+    ("status_code", "expected_exc", "content"),
+    [
+        (401, AuthenticationError, b"{}"),
+        (403, AuthorizationError, b"{}"),
+        (404, NotFoundError, b"{}"),
+        (302, ConfigurationError, b""),
+        (200, InvalidResponseError, b"not-json"),
+    ],
+)
+async def test_non_retryable_responses_make_single_attempt(
+    mock_env: None,
+    status_code: int,
+    expected_exc: type[Exception],
+    content: bytes,
+) -> None:
+    url = "https://example.com/wp-json/wc/v3/orders"
+    route = respx.get(url).mock(
+        return_value=httpx.Response(
+            status_code, content=content, headers={"Location": "https://other.test"}
+        )
+    )
+    sleep_mock = AsyncMock()
+    client = WooCommerceClient(max_retries=3, sleep_fn=sleep_mock)
+
+    with pytest.raises(expected_exc):
+        await client.list_orders()
+
+    assert route.call_count == 1
+    sleep_mock.assert_not_called()
+    await client.close()
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_pagination_headers_missing_and_malformed(mock_env: None) -> None:
+    url = "https://example.com/wp-json/wc/v3/orders"
+    client = WooCommerceClient(max_retries=0)
+
+    respx.get(url).mock(return_value=httpx.Response(200, json=[]))
+    await client.list_orders()
+    assert client.last_pagination == PaginationMeta(total_items=None, total_pages=None)
+
+    respx.get(url).mock(
+        return_value=httpx.Response(
+            200,
+            json=[],
+            headers={"X-WP-Total": "invalid", "X-WP-TotalPages": "-3"},
+        )
+    )
+    await client.list_orders()
+    assert client.last_pagination == PaginationMeta(total_items=None, total_pages=None)
+    await client.close()
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_retry_does_not_swallow_cancellation(mock_env: None) -> None:
+    url = "https://example.com/wp-json/wc/v3/orders"
+    respx.get(url).mock(return_value=httpx.Response(503))
+
+    async def cancel_sleep(_delay: float) -> None:
+        raise asyncio.CancelledError()
+
+    client = WooCommerceClient(max_retries=3, sleep_fn=cancel_sleep)
+    with pytest.raises(asyncio.CancelledError):
+        await client.list_orders()
     await client.close()
 
 

@@ -1,35 +1,28 @@
+# MerchantOp Backend
 
-## Phase 4 implementation
+FastAPI + official Python MCP SDK (`mcp>=2.2.0`) backend exposing read-only WooCommerce operations through canonical Streamable HTTP (`/mcp`) and controlled internal REST endpoints (`/api/*`).
 
-Phase 4 exposes the MerchantOp service capabilities through the official MCP Python SDK using Streamable HTTP.
+## Current Implementation Status (Through Phase 3)
 
-### MCP Layer
-The MCP server uses the `MCPServer` primitive (from `mcp>=2.x`). It mounts natively into the FastAPI application under the `/mcp` route.
+### Phase 2A — Security Middleware & Authentication
+- Pure-ASGI middleware order: `CorrelationLoggingMiddleware` -> `RateLimitMiddleware` -> `AuthMiddleware` -> FastAPI/MCP routes.
+- Fail-closed Bearer token auth on `/mcp` (`MERCHANTOP_MCP_API_KEY` + optional `MERCHANTOP_MCP_API_KEY_SECONDARY` rotation).
+- Fail-closed `X-Internal-API-Key` auth on `/api/*`.
+- Sliding-window rate limiter with stale bucket eviction and strict `MERCHANTOP_TRUSTED_PROXIES` CIDR parsing.
+- Validated `X-Request-ID` correlation headers and secret-redacted structured JSON logs.
+- `/health` (liveness) and `/ready` (local config readiness) exempt from auth and rate limiting.
 
-### Tool Constraints
-Exactly five explicit tools are provided to the agent:
-- `list_orders`
-- `get_order`
-- `search_products`
-- `get_product`
-- `low_stock_products`
+### Phase 2B — Reliability & WooCommerce Hardening
+- Lifespan-managed shared `httpx.AsyncClient` with explicit timeouts, pooling limits, and `follow_redirects=False` (`3xx` -> `ConfigurationError` `503`).
+- `BACKEND_ROOT / ".env"` resolution independent of CWD and `*_FILE` secret loading (env vars take precedence).
+- Bounded transient `GET` retries (`0..5`) with capped `Retry-After` (`10.0s`), defensive `X-WP-Total`/`X-WP-TotalPages` parsing, and full error mapping (`502`/`503`/`504`/`429`/`422`/`404`/`500`).
+- Bounded 5-page (`250` items max) low-stock scan with `LowStockResponse` scan/truncation metadata and finite numeric (`int | float | None`) stock support.
 
-No arbitrary HTTP requests or arbitrary endpoints are permitted. The agent cannot modify state (no POST, PUT, DELETE).
+### Phase 3 — Canonical `/mcp` Routing & Protocol Contract Alignment
+- `MCPServer.streamable_http_app(streamable_http_path="/mcp", transport_security=...)` mounted at `"/"` after FastAPI routes, making `/mcp` the sole MCP endpoint (`POST`/`GET`/`DELETE`) and eliminating `/mcp/mcp` (`404 Not Found`).
+- `TransportSecuritySettings` configured via `MERCHANTOP_MCP_ALLOWED_HOSTS` and `MERCHANTOP_MCP_ALLOWED_ORIGINS` (strict local defaults, wildcards rejected).
+- Exact five tools (`list_orders`, `get_order`, `search_products`, `get_product`, `low_stock_products`) with `ToolAnnotations`, strict validation (`search` on `list_orders` and `search_products`, non-empty trimmed filters, `StrictInt` IDs/bounds), Pydantic structured outputs (`outputSchema` / `structuredContent`), and `ToolError` (`isError=True`). REST `GET /api/products` retains `query` unchanged.
 
-### Error Sanitization
-Internal service exceptions are cleanly caught and mapped to safe, generic strings (e.g. `Merchant API authentication failed`) preventing credentials, upstream URLs, or stack traces from reaching the agent.
-## Phase 5 implementation
-
-Phase 5 hardens the MerchantOp MCP Server against abuse and restricts unauthorized API usage.
-
-### Read-only Enforcement
-The WooCommerce Client strictly accepts GET requests. Arbitrary proxy routes are prohibited, and arbitrary user-provided paths/hosts trigger ValueError validations before HTTP transmission.
-
-### Rate Limiting
-A memory-based rate limiter algorithm (configurable via MERCHANTOP_RATE_LIMIT_REQUESTS and MERCHANTOP_RATE_LIMIT_WINDOW_SECONDS) intercepts the FastAPI lifecycle at /mcp. It returns a deterministic 429 JSON response before hitting expensive or side-effect heavy logic. The health endpoint is intentionally excluded.
-
-### Security and Input Validation
-- Tool Inputs: Strict Field configurations prevent unbounded pagination, enforce minimum/maximum values, and bound free-text searches to 100 characters to mitigate ReDoS and query flooding.
-- Credentials: API consumer keys and secrets remain mathematically injected. Errors mask implementation details into safe string outputs. 
-- Structured Logging: Minimal, sanitized request tracing is implemented. It deliberately excludes headers, bodies, or PII.
-
+## Verification & Scope Notes
+- Offline automated tests mock WooCommerce via `respx` (`@pytest.mark.live` is opt-in and deselected by default; live WooCommerce integration is NOT VERIFIED).
+- Planned future backend/platform work: Phase 4 (dashboard auth integration), Phase 6 (Agent Skill packaging), and Phase 7 (Docker/CI).

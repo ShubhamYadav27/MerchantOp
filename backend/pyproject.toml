@@ -30,6 +30,10 @@ build-backend = "setuptools.build_meta"
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+addopts = "-m 'not live'"
+markers = [
+    "live: opt-in live WooCommerce staging contract tests (never run in default offline CI)",
+]
 
 [tool.ruff]
 line-length = 88

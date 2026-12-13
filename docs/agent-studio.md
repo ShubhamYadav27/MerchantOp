@@ -1,36 +1,40 @@
 # Agent Studio Integration
 
-MerchantOp acts as a strictly controlled bridge designed precisely for a safe read-only experience inside an Agent Studio environment.
+MerchantOp acts as a strictly controlled read-only WooCommerce connector for Agent Studio and MCP-compatible clients.
 
-## Connectivity
+## Connectivity (Implemented through Phase 3)
 
-- **MCP Endpoint**: `/mcp`
-- **Transport**: Streamable HTTP
-- **Authentication**: Authentication strictly applies to the WooCommerce store connection (managed natively via local backend environment variables `WOOCOMMERCE_CONSUMER_KEY`, etc.). The Agent Studio configuration relies on the native Streamable HTTP protocol context to invoke the underlying REST tools securely.
+- **Canonical MCP Endpoint:** `/mcp` (`POST`, `GET`, `DELETE`; legacy `/mcp/mcp` double mount has been removed and returns `404`).
+- **Transport:** Streamable HTTP (`mcp>=2.2.0`; no legacy `/sse` or WebSocket endpoints).
+- **MCP Client Authentication (Fail-Closed):** Clients must supply `Authorization: Bearer <MERCHANTOP_MCP_API_KEY>` (with optional `MERCHANTOP_MCP_API_KEY_SECONDARY` supported for zero-downtime key rotation). Missing or invalid tokens receive HTTP `401 Unauthorized` before reaching the MCP session manager.
+- **Transport Security (DNS Rebinding Protection):** Incoming `Host` and `Origin` headers are validated against `MERCHANTOP_MCP_ALLOWED_HOSTS` (local dev default `127.0.0.1:*,localhost:*,[::1]:*`) and `MERCHANTOP_MCP_ALLOWED_ORIGINS` (local dev default `http://127.0.0.1:*,http://localhost:*,http://[::1]:*`). Production deployments must configure explicit domain hosts/origins (wildcards are rejected).
+- **WooCommerce Credentials:** Managed strictly server-side via environment variables or `*_FILE` secret paths (`WOOCOMMERCE_STORE_URL`, `WOOCOMMERCE_CONSUMER_KEY`, `WOOCOMMERCE_CONSUMER_SECRET`), never sent to Agent Studio or browser clients.
 
 ## Available Capabilities
 
-Exactly five tools are exported to the Agent:
-1. `list_orders`
-2. `get_order`
-3. `search_products`
-4. `get_product`
-5. `low_stock_products`
+Exactly five read-only tools are registered with `ToolAnnotations(readOnlyHint=true, destructiveHint=false, idempotentHint=true, openWorldHint=true)`, typed `outputSchema` structured responses, and `ToolError` (`isError=true`) error reporting:
+
+1. `list_orders` — paginated, PII-stripped order summaries (`page`, `per_page`, `status`, `search`).
+2. `get_order` — normalized order detail and line items (`order_id`).
+3. `search_products` — paginated product catalog search/listing (`search`, `page`, `per_page`).
+4. `get_product` — normalized product detail and stock fields (`product_id`).
+5. `low_stock_products` — bounded 5-page / 250-item scan for managed products at or below `threshold` (`0..100`, default `5`), supporting finite numeric stock quantities.
 
 ### What the Agent Can Do
-The Agent can:
-- Read recent orders via pagination.
-- Retrieve granular details for a specific order by ID.
-- Search the product catalog.
-- Retrieve price points and stock inventory for a specific product.
-- Proactively identify low-stock products based on a numeric threshold.
+- Read recent orders via pagination (`max 50/page`), optional `status`, and `search`.
+- Retrieve normalized details for a specific order ID.
+- Search or browse the product catalog.
+- Retrieve pricing and stock inventory (`int | float | None`) for a specific product ID.
+- Identify low-stock products at or below an inclusive threshold (`0..100`), with explicit scan and truncation metadata.
 
 ### What the Agent Cannot Do
 The Agent is architecturally prevented from:
-- Modifying merchant state (creating, editing, or deleting orders/products).
+- Modifying merchant state (creating, editing, cancelling, or deleting orders/products/inventory).
 - Accessing arbitrary WooCommerce REST paths (e.g. `/wp-json/wc/v3/customers`).
-- Retrieving secrets, system metadata, or webhook configurations.
+- Retrieving secrets, headers, system metadata, or webhook configurations.
 - Performing WordPress administrative operations.
-- Extracting raw customer addresses, emails, or phone numbers.
+- Extracting raw customer emails, phone numbers, billing addresses, or shipping addresses.
 
-*(Note: We do not document external Agent Studio UI configurations here since the system relies natively on discovering tools directly over the `/mcp` endpoint and validating the payloads via FastAPI).*
+## Roadmap Distinction
+- **Implemented (Phases 2A, 2B, 3):** Canonical `/mcp` Streamable HTTP routing, Bearer auth + rotation, host/origin transport security, rate limiting, correlation logging, bounded WooCommerce `GET` retries, structured MCP outputs, and `ToolError` semantics. *(Live WooCommerce staging integration remains unverified without real merchant credentials.)*
+- **Planned (Phase 4+):** Frontend dashboard session authentication & UI alignment (Phase 4), Agent Skill packaging (Phase 6), and hardened Docker/CI deployment (Phase 7).

@@ -1,47 +1,56 @@
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from app.mcp.server import mcp_server
 
 
 @pytest.mark.asyncio
-async def test_call_tool_validation_bounds() -> None:
-    # mcp_server.call_tool parses and validates args
-    # 1. list_orders invalid page
-    with pytest.raises(Exception):
-        await mcp_server.call_tool("list_orders", {"page": 0})
-
-    # list_orders per_page > 50
-    with pytest.raises(Exception):
-        await mcp_server.call_tool("list_orders", {"per_page": 51})
-
-    # search_query maxLength
-    with pytest.raises(Exception):
-        await mcp_server.call_tool("list_orders", {"search_query": "x" * 101})
-
-    # get_order order_id <= 0
-    with pytest.raises(Exception):
-        await mcp_server.call_tool("get_order", {"order_id": 0})
-
-    # search_products per_page
-    with pytest.raises(Exception):
-        await mcp_server.call_tool("search_products", {"query": "x", "per_page": -1})
-
-    # get_product product_id <= 0
-    with pytest.raises(Exception):
-        await mcp_server.call_tool("get_product", {"product_id": -5})
-
-    # low_stock_products threshold bounds
-    with pytest.raises(Exception):
-        await mcp_server.call_tool("low_stock_products", {"threshold": -1})
-    with pytest.raises(Exception):
-        await mcp_server.call_tool("low_stock_products", {"threshold": 10001})
-
-
-@pytest.mark.asyncio
-async def test_strict_types_rejected() -> None:
-    # float 1.5 should be rejected for StrictInt
-    with pytest.raises(Exception):
-        await mcp_server.call_tool("get_order", {"order_id": 1.5})
-
-    with pytest.raises(Exception):
-        await mcp_server.call_tool("list_orders", {"page": 1.5})
+@pytest.mark.parametrize(
+    ("tool_name", "args"),
+    [
+        ("list_orders", {"page": 0}),
+        ("list_orders", {"per_page": 51}),
+        ("list_orders", {"search": ""}),
+        ("list_orders", {"search": "   "}),
+        ("list_orders", {"search": "x" * 101}),
+        ("list_orders", {"search": 123}),
+        ("list_orders", {"status": ""}),
+        ("list_orders", {"status": "   "}),
+        ("list_orders", {"status": "bad status"}),
+        ("list_orders", {"status": "COMPLETED"}),
+        ("list_orders", {"status": "invalid!"}),
+        ("list_orders", {"page": 1.5}),
+        ("list_orders", {"page": True}),
+        ("get_order", {}),
+        ("get_order", {"order_id": 0}),
+        ("get_order", {"order_id": -1}),
+        ("get_order", {"order_id": True}),
+        ("get_order", {"order_id": False}),
+        ("get_order", {"order_id": 1.5}),
+        ("get_order", {"order_id": "10"}),
+        ("search_products", {"search": ""}),
+        ("search_products", {"search": "   "}),
+        ("search_products", {"search": "x" * 101}),
+        ("search_products", {"search": 99}),
+        ("search_products", {"search": "x", "page": 0}),
+        ("search_products", {"search": "x", "per_page": -1}),
+        ("search_products", {"search": "x", "per_page": 51}),
+        ("get_product", {}),
+        ("get_product", {"product_id": 0}),
+        ("get_product", {"product_id": -5}),
+        ("get_product", {"product_id": True}),
+        ("get_product", {"product_id": 2.5}),
+        ("get_product", {"product_id": "20"}),
+        ("low_stock_products", {"threshold": -1}),
+        ("low_stock_products", {"threshold": 101}),
+        ("low_stock_products", {"threshold": True}),
+        ("low_stock_products", {"threshold": False}),
+        ("low_stock_products", {"threshold": 1.5}),
+        ("low_stock_products", {"threshold": "5"}),
+    ],
+)
+async def test_call_tool_validation_rejects_invalid_inputs(
+    tool_name: str, args: dict[str, object]
+) -> None:
+    with pytest.raises(ToolError):
+        await mcp_server.call_tool(tool_name, args)

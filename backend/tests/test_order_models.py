@@ -45,6 +45,10 @@ def test_order_normalization_drops_pii() -> None:
     assert order.customer_id == 42
     assert len(order.line_items) == 1
     assert order.line_items_count == 2
+    # Must serialize as a computed field in JSON/dict output
+    dumped = order.model_dump()
+    assert dumped["line_items_count"] == 2
+    assert '"line_items_count":2' in order.model_dump_json()
 
     # Assert line item PII/meta is dropped
     assert not hasattr(order.line_items[0], "meta_data")
@@ -62,6 +66,22 @@ def test_order_missing_optional_fields() -> None:
     order = Order.model_validate(raw_data)
     assert order.date_created is None
     assert len(order.line_items) == 0
+    assert order.line_items_count == 0
+    assert order.model_dump()["line_items_count"] == 0
+
+
+def test_order_none_line_items_handled() -> None:
+    raw_data = {
+        "id": 102,
+        "status": "pending",
+        "currency": "USD",
+        "total": "0.00",
+        "customer_id": 0,
+        "line_items": None,
+    }
+    order = Order.model_validate(raw_data)
+    assert order.line_items == []
+    assert order.line_items_count == 0
 
 
 def test_order_summary_normalization() -> None:
