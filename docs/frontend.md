@@ -43,7 +43,8 @@ npm run build
 ```
 
 ## Remaining Roadmap Work
-- **Phase 5:** Full adversarial security verification gate.
-- **Phase 6:** Agent Skill packaging.
-- **Phase 7:** Production Dockerfiles, Compose hardening, and CI pipeline.
+- **Phase 5A (Complete):** Offline live-test isolation and staging setup guide.
+- **Phase 5B (Planned / Not Started):** Authorized live WooCommerce staging integration & security gate.
+- **Phase 6 (Not Started):** Agent Skill packaging.
+- **Phase 7 (Not Started):** Production Dockerfiles, Compose hardening, and CI pipeline.
 *(Note: Passing automated Vitest/lint/build checks does not certify live WooCommerce connectivity or production readiness without live deployment and store credentials.)*

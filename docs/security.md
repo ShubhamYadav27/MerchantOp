@@ -20,8 +20,9 @@ The MerchantOp MCP Connector implements defense-in-depth methodologies focusing 
 9. **Centralized Sanitized Error Handling (`BE-02`, `MCP-02`):** Upstream WooCommerce `401`/`403` map cleanly to `502` (`UPSTREAM_AUTH_FAILED`/`UPSTREAM_ACCESS_DENIED`), distinct from MerchantOp `401`/`403`; timeouts map to `504`, upstream `429` to `429`, config/redirects to `503`, malformed payloads (`ValidationError` -> `InvalidResponseError`) to `502`, unexpected exceptions to sanitized `500` (`INTERNAL_ERROR`), and MCP failures to `ToolError` (`isError=True`).
 10. **PII Minimization & Redacted Logging:** Domain models enforce `ConfigDict(extra="ignore")` to strip `billing`, `shipping`, emails, phone numbers, and unmodeled metadata; valid `X-Request-ID` (`^[A-Za-z0-9._-]{1,64}$`) propagates cleanly and structured JSON logs redact secrets.
 
-## Planned Controls & Verification Gates (Phases 5–7)
-- **Phase 5:** Adversarial security regression suite across `T-01`..`T-12`.
-- **Phase 6:** Agent Skill packaging.
-- **Phase 7:** Hardened multi-stage non-root Dockerfiles, Compose isolation, and CI pipeline.
-*(Live WooCommerce staging verification remains unexecuted until merchant credentials are supplied.)*
+## Planned Controls, Known Limitations & Verification Gates (Phases 5B–7)
+- **Known Limitation (`P5A-SEC-01` — URL Validation & SSRF Boundary):** `validate_store_url()` validates URL syntax only (`https://` remotely; `http://` strictly for exact `localhost`, `127.0.0.1`, `::1`; no embedded credentials, queries, or fragments) and relies on `follow_redirects=False` and `verify=True`. It does **not** enforce private-IP destination blocking or DNS-rebinding protection; configure **only trusted, operator-controlled store domains** in `WOOCOMMERCE_STORE_URL`.
+- **Phase 5B (Planned / Not Started):** Authorized WooCommerce staging integration and adversarial security verification gate across `T-01`..`T-12`.
+- **Phase 6 (Not Started):** Standalone Agent Skill packaging.
+- **Phase 7 (Not Started):** Hardened multi-stage non-root Dockerfiles, Compose isolation, and CI pipeline.
+*(Live WooCommerce staging integration remains **NOT VERIFIED** until authorized merchant credentials are supplied.)*

@@ -1,8 +1,9 @@
 # System Design — MerchantOp
 
-**Document Status:** Phase 1 Design Baseline — Partially Implemented (Phase 2A/2B Backend, Security & WooCommerce Hardening Complete; Phase 3 MCP Remount, Phase 4 Dashboard Auth/UI, and Phase 7 Dockerfiles Pending)  
+**Document Status:** Stage A Architecture Baseline — Implemented Through Phase 5A (Phases 1–4 & 5A Complete; Live WooCommerce NOT VERIFIED; Phase 5B Live Gate, Phase 6 Packaging, and Phase 7 Dockerfiles/CI Pending)
+
 **Target Deployment Model:** Stage A — Self-Hosted, Single-Merchant per Deployment (`ADR-001`)  
-**Reconciliation Note:** This document supersedes `docs/architecture.md` where conflicts exist. Through Phase 2B, pure-ASGI middleware (`CorrelationLoggingMiddleware -> RateLimitMiddleware -> AuthMiddleware`), `/ready`, `app.state.wc_http_client` pooling, `urlparse` + `follow_redirects=False` (`503`), bounded `GET` retries + `X-WP-Total*` headers, bounded 5-page low-stock scanning, and full `/api/*` error taxonomy handlers are implemented. Direct `/mcp` mounting (currently `/mcp/mcp`) and MCP `ToolError` conversion remain scheduled for Phase 3; dashboard cookie auth remains scheduled for Phase 4; Dockerfiles remain scheduled for Phase 7.
+**Reconciliation Note:** This document supersedes `docs/architecture.md` where conflicts exist. Through Phase 5A, pure-ASGI middleware (`CorrelationLoggingMiddleware -> RateLimitMiddleware -> AuthMiddleware`), `/ready`, `app.state.wc_http_client` pooling, `urlparse` + `follow_redirects=False` (`503`), bounded `GET` retries + `X-WP-Total*` headers, bounded 5-page low-stock scanning, `/api/*` error handlers, direct `/mcp` mounting with `ToolError` (`isError=True`), dashboard signed HTTP-only cookie auth + CSRF + diagnostics, and offline live-test isolation are implemented. Dockerfiles/Compose hardening (Phase 7), Agent Skill packaging (Phase 6), and live WooCommerce staging verification (Phase 5B) remain pending.
 
 ---
 
@@ -58,7 +59,7 @@ flowchart LR
 ### 2.1 Merchant-Facing Frontend (`frontend/`)
 - **Stack:** Next.js App Router (React 19, TypeScript strict mode, Tailwind CSS).
 - **Responsibilities:**
-  - Authenticate operators via built-in signed HTTP-only session cookies (`POST /login`, `POST /logout`, server-configured password, expiry, `Secure` in production, `SameSite=Lax`, CSRF Origin verification; reverse-proxy Basic/SSO documented as an alternative in `ADR-002` / `ADR-008`).
+  - Authenticate operators via built-in signed HTTP-only session cookies (`POST /api/auth/login`, `POST /api/auth/logout`, server-configured `v1$scrypt` password hash, expiry, `Secure` in production, `SameSite=Lax`, CSRF Origin verification; reverse-proxy Basic/SSO documented as an alternative in `ADR-002` / `ADR-008`).
   - Render operational health (`/health`, `/ready`), connection diagnostics, order list/detail, product search/detail, low-stock intelligence, MCP tool registry reference (`/mcp-tools`), and security status (`/security`).
   - Execute all backend calls strictly on the Node.js server (`src/lib/api.ts`) using `BACKEND_URL` and server-side internal auth headers (`MERCHANTOP_INTERNAL_API_KEY`).
 - **Explicit Prohibitions:** No `NEXT_PUBLIC_*` secrets, no browser calls to `/mcp`, no browser calls to WooCommerce, no `localStorage`/`sessionStorage` credentials, no plaintext password persistence, no `dangerouslySetInnerHTML` on upstream strings.

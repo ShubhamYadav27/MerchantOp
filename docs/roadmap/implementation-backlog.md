@@ -1,6 +1,7 @@
 # Implementation Backlog — MerchantOp
 
-**Document Status:** Phase 4A Remediation Implemented (Pending Phase 4B Independent Re-Audit; `WC-03` Live Gate Unverified Pending Staging Store; Phases 5–7 Pending)  
+**Document Status:** Phases 1–4 and Phase 5A Complete (`273d50a`; `WC-03` Live WooCommerce Integration NOT VERIFIED; Phases 5B, 6, and 7 Pending)
+
 **Source Baseline:** Phase 0 Audit Findings (`F-01`..`F-13`) + Phase 1 ADRs (`ADR-001`..`ADR-010`)  
 **Rule:** Implement sequentially by phase; do not skip dependencies or weaken acceptance criteria.
 
@@ -12,10 +13,10 @@
 | :--- | :--- | :---: |
 | **Phase 2A** | `BE-03`, `SEC-02`, `SEC-03`, `SEC-04` | **COMPLETE** |
 | **Phase 2B** | `BE-04`, `WC-01`, `BE-01`, `WC-02`, `WC-04`, `BE-02` | **COMPLETE** |
-| **Phase 2B Live Gate** | `WC-03` (`@pytest.mark.live`) | **OPT-IN SUITE ADDED / LIVE NOT VERIFIED** |
 | **Phase 3** | `SEC-01`, `MCP-01`, `MCP-02` | **COMPLETE** |
-| **Phase 4** | `FE-01`, `FE-02`, `FE-03`, `ONB-01`, `FE-04` (+ Phase 4A remediation) | **REMEDIATED / RE-AUDIT PENDING** |
-| **Phase 5** | Full `T-01`..`T-12` Adversarial Gate | **PENDING** |
+| **Phase 4** | `FE-01`, `FE-02`, `FE-03`, `ONB-01`, `FE-04` (+ Phase 4A/4B closure) | **COMPLETE** (`4ab678e`) |
+| **Phase 5A** | Offline live-test isolation (`conftest.py` / `resolve_live_settings`) & staging guide | **COMPLETE** (`273d50a`) |
+| **Phase 5B** | `WC-03` authorized disposable staging verification & `T-01`..`T-12` gate | **PENDING / NOT VERIFIED** |
 | **Phase 6** | `DIST-01` | **PENDING** |
 | **Phase 7** | `OPS-01`, `OPS-02`, `BE-05` (final), `OPS-03` | **PENDING** |
 
@@ -168,16 +169,16 @@ In the initial draft backlog, `SEC-02` (`/mcp` auth) and `SEC-03` (`/api/*` auth
 ### `BE-05` — Repository Hygiene & Legacy Documentation Incremental Synchronization
 - **Priority:** P2 | **Phase 0 Ref:** F-13 | **Target Phase:** Incremental per phase (final hygiene in Phase 7)
 - **Description:** Remove/reconcile stray repo artifacts (`frontend/.env` stale `8010` value, `backend/MerchantOp_backend.egg-info/`) and synchronize `README.md` + legacy `docs/*.md` incrementally as each phase lands—never deleting useful legacy documentation without explicit justification.
-- **Affected Modules:** `.gitignore`, `frontend/.env`, `README.md`, `backend/README.md`, `docs/architecture.md`, `docs/mcp-tools.md`, `docs/security.md`, `docs/frontend.md`, `docs/testing.md`, `docs/agent-studio.md`, `docs/submission-checklist.md`
+- **Affected Modules:** `.gitignore`, `frontend/.env`, `README.md`, `backend/README.md`, `docs/architecture.md`, `docs/mcp-tools.md`, `docs/security.md`, `docs/frontend.md`, `docs/testing.md`, `docs/agent-studio.md`
 - **Incremental Synchronization Rules:**
   1. **Never advertise unimplemented behavior as live:** Every doc update must distinguish **Implemented Functionality** from **Planned Functionality** (with target phase labels).
-  2. **Preserve useful legacy docs:** Do not delete `README.md` or existing `docs/*.md` files; update stale sections or add a canonical pointer to `docs/architecture/system-design.md`, `docs/api/mcp-contract.md`, etc., only when the corresponding code ships (or mark historical assignment context clearly).
+  2. **Preserve useful legacy docs:** Do not delete `README.md` or useful `docs/*.md` files; update stale sections or add canonical pointers to `docs/architecture/system-design.md`, `docs/api/mcp-contract.md`, etc. (removing obsolete pre-product artifacts only once their useful content is consolidated).
   3. **Phase-by-Phase Sync Schedule:**
      - **Phase 2:** Sync `docs/security.md` (with `urlparse`, redirects, auth, `MERCHANTOP_TRUSTED_PROXIES`, `502` upstream errors) and `docs/testing.md` (updated backend tests & `@pytest.mark.live` marker).
      - **Phase 3:** Sync `docs/mcp-tools.md`, `docs/agent-studio.md`, `backend/README.md`, and `docs/architecture.md` (`/mcp` direct routing, Bearer auth, `search`, `0..100` `<=`, `ToolError` `isError=True`).
      - **Phase 4:** Sync `docs/frontend.md` (cookie session auth, CSRF, strict types, connection diagnostics, Vitest).
-     - **Phase 5:** Final sync of `docs/security.md` after adversarial regression gate.
-     - **Phase 7:** Final sync of `README.md`, `docs/deployment/self-hosted.md` (remove `[Target Phase 7]` caveats once Dockerfiles ship), and `docs/submission-checklist.md`.
+     - **Phase 5A / Pre-5B:** Reconcile `README.md` and `docs/*` as an independent open-source/product repository; keep live integration marked `NOT VERIFIED` until Phase 5B passes.
+     - **Phase 7:** Final sync of `README.md` and `docs/deployment/self-hosted.md` (remove `[Target Phase 7]` caveats once Dockerfiles ship).
 - **Dependencies:** Each respective implementation phase.
 - **Security Implications:** Prevents operators from copying stale unauthenticated or `/mcp/mcp` setup snippets.
 - **Required Tests:** `git status`, secret scan, and Phase-end doc consistency check.

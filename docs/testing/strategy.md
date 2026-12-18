@@ -1,7 +1,8 @@
 # Testing Strategy — MerchantOp
 
-**Document Status:** Phase 1B Approved Strategy (`ADR-010`)  
-**Reconciliation Note:** Expands [docs/testing.md](file:///c:/MerchantOp/docs/testing.md) with frontend testing, negative/security regression mapping (`T-01`..`T-12`), clean Streamable HTTP fixture lifecycle, and a separate live WooCommerce staging gate.
+**Document Status:** Implemented Testing Strategy Through Phase 5A (`ADR-010`)
+
+**Reconciliation Note:** Expands [docs/testing.md](../testing.md) with frontend Vitest/React Testing Library verification, security regression mapping (`T-01`..`T-12`), clean Streamable HTTP fixture lifecycle, and a separate opt-in live WooCommerce staging gate.
 
 ---
 

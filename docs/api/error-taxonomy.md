@@ -44,8 +44,8 @@
   - `WOOCOMMERCE_CONSUMER_KEY`, `WOOCOMMERCE_CONSUMER_SECRET`, `MERCHANTOP_*` tokens.
   - Raw WooCommerce HTML error pages, WordPress PHP warnings, or unvalidated JSON fields.
   - Python stack traces, module paths, or `httpx` exception URLs.
-- **Implementation Status (Phase 2B):**
+- **Implementation Status (Through Phase 5A):**
   - FastAPI REST `/api/*` error handlers, `InvalidResponseError` payload guards, `request_id` envelopes, and sanitized error logging are **implemented** (`backend/app/main.py`, `backend/app/services/*`, `backend/app/security/correlation.py`).
-  - Phase 2A `AuthMiddleware` returns `{"error": "Unauthorized", "code": "UNAUTHORIZED"}` (`401`) and `RateLimitMiddleware` returns `{"error": "Rate limit exceeded", "code": "RATE_LIMIT_EXCEEDED"}` (`429` + `Retry-After`), both with `X-Request-ID`.
-  - **Planned (Phase 3):** MCP tool execution currently returns `isError=False` JSON error strings (`backend/app/mcp/tools.py`); migration to `ToolError` (`CallToolResult(isError=True)`) is scheduled in Phase 3 (`MCP-01`).
-  - **Planned (Phase 4):** Frontend `frontend/src/lib/api.ts` error parsing cleanup (`FE-03`) is scheduled in Phase 4.
+  - Pure-ASGI `AuthMiddleware` returns `{"error": "Unauthorized", "code": "UNAUTHORIZED"}` (`401`) and `RateLimitMiddleware` returns `{"error": "Rate limit exceeded", "code": "RATE_LIMIT_EXCEEDED"}` (`429` + `Retry-After`), both with `X-Request-ID`.
+  - **Implemented (Phase 3):** MCP tool execution translates domain/upstream faults via `ToolError(safe_error_message(exc))` (`CallToolResult(isError=True)`) in `backend/app/mcp/tools.py` and `backend/app/mcp/schemas.py`.
+  - **Implemented (Phase 4):** Frontend `frontend/src/lib/api.ts` parses structured backend error payloads (`code`, `message`, `request_id`) safely without exposing raw `res.text()`, credentials, or stack traces.

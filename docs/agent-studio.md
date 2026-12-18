@@ -1,8 +1,8 @@
-# Agent Studio Integration
+# MCP Client & Agent Studio Integration
 
-MerchantOp acts as a strictly controlled read-only WooCommerce connector for Agent Studio and MCP-compatible clients.
+MerchantOp acts as a strictly controlled read-only WooCommerce connector for MCP-compatible clients, including Agent Studio and custom `mcp` SDK clients.
 
-## Connectivity (Implemented through Phase 3)
+## Connectivity (Implemented Through Phase 5A)
 
 - **Canonical MCP Endpoint:** `/mcp` (`POST`, `GET`, `DELETE`; legacy `/mcp/mcp` double mount has been removed and returns `404`).
 - **Transport:** Streamable HTTP (`mcp>=2.2.0`; no legacy `/sse` or WebSocket endpoints).
@@ -36,5 +36,5 @@ The Agent is architecturally prevented from:
 - Extracting raw customer emails, phone numbers, billing addresses, or shipping addresses.
 
 ## Roadmap Distinction
-- **Implemented (Phases 2A, 2B, 3):** Canonical `/mcp` Streamable HTTP routing, Bearer auth + rotation, host/origin transport security, rate limiting, correlation logging, bounded WooCommerce `GET` retries, structured MCP outputs, and `ToolError` semantics. *(Live WooCommerce staging integration remains unverified without real merchant credentials.)*
-- **Planned (Phase 4+):** Frontend dashboard session authentication & UI alignment (Phase 4), Agent Skill packaging (Phase 6), and hardened Docker/CI deployment (Phase 7).
+- **Implemented (Phases 2A–4 & 5A):** Canonical `/mcp` Streamable HTTP routing, Bearer auth + rotation, host/origin transport security, rate limiting, correlation logging, bounded WooCommerce `GET` retries, structured MCP outputs, `ToolError` semantics, dashboard cookie auth + diagnostics, and offline live-test isolation. *(Live WooCommerce staging integration remains **NOT VERIFIED** without real merchant credentials.)*
+- **Planned (Not Started):** Phase 5B (authorized live WooCommerce staging verification), Phase 6 (Agent Skill packaging), and Phase 7 (hardened Dockerfiles, Compose wiring, and CI).

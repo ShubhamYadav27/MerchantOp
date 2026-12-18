@@ -1,6 +1,7 @@
 # Data Flow & Trust Boundaries — MerchantOp
 
-**Document Status:** Phase 1 Design Baseline — Phase 2A/2B Backend Flows Implemented; Phase 3 `/mcp` Remount & Phase 4 Dashboard Session Auth Pending  
+**Document Status:** Stage A Baseline — Implemented Through Phase 5A (Phases 1–4 & 5A Complete; Live WooCommerce NOT VERIFIED; Phase 5B/6/7 Pending)
+
 **Scope:** Stage A — Self-Hosted Single-Merchant Deployment
 
 ---
@@ -11,8 +12,8 @@ MerchantOp enforces four strict trust boundaries:
 
 | Boundary | Untrusted / External Side | Trusted / Internal Side | Enforced Controls |
 | :--- | :--- | :--- | :--- |
-| **TB-1: Agent -> MCP Edge** | AI Agent / Agent Studio over Internet/LAN | MerchantOp FastAPI + MCPServer (`/mcp`) | TLS (at reverse proxy), `MERCHANTOP_MCP_API_KEY` Bearer auth, `TransportSecuritySettings` Host/Origin allowlist, ASGI rate limit, `StrictInt`/bounds validation |
-| **TB-2: Browser -> Dashboard** | Merchant Operator Browser | Next.js Server (`:3000`) | Built-in signed HTTP-only session cookie (`Secure` in prod, `SameSite=Lax`, expiry, secret rotation) + CSRF Origin checks on `/login`/`/logout`/Server Actions (or reverse-proxy SSO option), zero `NEXT_PUBLIC_*` secrets, zero browser calls to `/mcp` or WooCommerce, XSS-safe rendering |
+| **TB-1: Agent -> MCP Edge** | AI Agent / MCP Client over Internet/LAN | MerchantOp FastAPI + MCPServer (`/mcp`) | TLS (at reverse proxy), `MERCHANTOP_MCP_API_KEY` Bearer auth, `TransportSecuritySettings` Host/Origin allowlist, ASGI rate limit, `StrictInt`/bounds validation |
+| **TB-2: Browser -> Dashboard** | Merchant Operator Browser | Next.js Server (`:3000`) | Built-in signed HTTP-only session cookie (`Secure` in prod, `SameSite=Lax`, expiry, secret rotation) + CSRF Origin checks on `POST /api/auth/login` & `POST /api/auth/logout` (or reverse-proxy SSO option), zero `NEXT_PUBLIC_*` secrets, zero browser calls to `/mcp` or WooCommerce, XSS-safe rendering |
 | **TB-3: Dashboard -> Backend API** | Next.js Server (`:3000`) | FastAPI `/api/*` (`:8000`) | Internal Docker/loopback network, `MERCHANTOP_INTERNAL_API_KEY` header, explicit allowlisted `/api/*` routes (no generic proxy), ASGI rate limit |
 | **TB-4: Backend -> WooCommerce** | MerchantOp `WooCommerceClient` | External WooCommerce Store (`/wp-json/wc/v3`) | Server-side Basic Auth (`ck_`/`cs_`), `urlparse` HTTPS enforcement (strict localhost dev exception), `GET`-only, allowlisted relative paths, `follow_redirects=False`, timeouts/retries, Pydantic `extra="ignore"` ingestion filtering |
 

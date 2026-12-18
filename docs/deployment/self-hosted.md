@@ -86,7 +86,7 @@ Copy `.env.example` to `.env` (never commit `.env` to Git; verify `.gitignore` e
 
 ## 4. Docker Compose Deployment (**[Target Phase 7]**)
 
-> **Current Baseline Note:** `docker-compose.yml` currently lacks `backend/Dockerfile`, `frontend/Dockerfile`, `BACKEND_URL=http://backend:8000`, and lowercase `name: merchantop`. Docker Compose build/run becomes operational once Phase 7 tasks (`INFRA-01`..`INFRA-03`) land.
+> **Current Baseline Note:** `docker-compose.yml` currently lacks `backend/Dockerfile`, `frontend/Dockerfile`, `BACKEND_URL=http://backend:8000`, `MERCHANTOP_*` secret forwarding, and lowercase `name: merchantop`. Docker Compose build/run becomes operational once Phase 7 tasks (`OPS-01`..`OPS-03`) land.
 
 Target workflow after Phase 7:
 ```bash

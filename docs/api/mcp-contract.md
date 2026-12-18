@@ -150,7 +150,7 @@
     "total_pages": 1
   }
   ```
-- **Error Behavior:** Blank/oversized `query` or bad pagination -> `isError=True`; upstream failure -> `ToolError` (`isError=True`).
+- **Error Behavior:** Blank/oversized `search` or bad pagination -> `isError=True`; upstream failure -> `ToolError` (`isError=True`).
 
 ---
 
